@@ -280,9 +280,17 @@ function renderRecovery() {
   output.append(recoveryMethods(hash));
 }
 
+function clearRecovery() {
+  recoveredHash = null;
+  recoveryCalculation = null;
+  renderRecovery();
+}
+
+byId('object-hash').addEventListener('input', clearRecovery);
 document.querySelectorAll('.sample-button').forEach(control => {
   control.addEventListener('click', () => {
     byId('object-hash').value = control.dataset.hash;
+    clearRecovery();
     byId('object-hash').focus();
     byId('object-hash').select();
   });
@@ -305,9 +313,7 @@ byId('recover-object').addEventListener('click', async () => {
 
 byId('clear-hash').addEventListener('click', () => {
   byId('object-hash').value = '';
-  recoveredHash = null;
-  recoveryCalculation = null;
-  renderRecovery();
+  clearRecovery();
   byId('object-hash').focus();
 });
 
@@ -1176,6 +1182,17 @@ function renderCalculation() {
   }
 }
 
+// A pending operation owns only the inputs used when it started.
+for (const [kind, fields] of [['created', ['calc-text', 'calc-newline']], ['decoded', ['calc-input-hex', 'calc-expected']]]) {
+  for (const id of fields) {
+    byId(id).addEventListener('input', () => {
+      if (!calculation[kind]) return;
+      calculation[kind] = null;
+      renderCalculation();
+    });
+  }
+}
+
 byId('calc-create').addEventListener('click', async () => {
   if (!GitCore.webCryptoAvailable()) return;
   const state = { busy: true };
@@ -1193,12 +1210,13 @@ byId('calc-create').addEventListener('click', async () => {
     state.body = body;
     state.header = GitCore.bytesToHex(new TextEncoder().encode(GitCore.blobHeader(body.length)));
     state.hash = await GitCore.hashObject('blob', body);
+    if (calculation.created !== state) return;
     state.hex = GitCore.bytesToHex(await GitCore.deflate(GitCore.encodeObject('blob', body)));
   } catch {
     state.error = 'object.failed';
   } finally {
     state.busy = false;
-    renderCalculation();
+    if (calculation.created === state) renderCalculation();
   }
 });
 
@@ -1217,12 +1235,13 @@ byId('calc-read').addEventListener('click', async () => {
   renderCalculation();
   try {
     state.object = await GitCore.openLoose(state.expected, GitCore.hexToBytes(hex));
+    if (calculation.decoded !== state) return;
     if (state.object.type === 'tree') validateTreeBytes(state.object.body);
   } catch (error) {
     state.error = calculationErrors[error.message] || 'object.failed';
   } finally {
     state.busy = false;
-    renderCalculation();
+    if (calculation.decoded === state) renderCalculation();
   }
 });
 renderCalculation();
@@ -1377,6 +1396,10 @@ function renderInvestigation() {
   }
 }
 
+byId('invest-answer').addEventListener('input', () => {
+  investigation.answer = null;
+  byId('invest-feedback').replaceChildren();
+});
 byId('invest-check').addEventListener('click', () => {
   investigation.answer = byId('invest-answer').value.trim() === SCENARIO.answer.password;
   renderInvestigation();

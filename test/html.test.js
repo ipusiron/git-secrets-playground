@@ -63,3 +63,59 @@ test('tabs, modal, labels, links and button types are accessible', () => {
     assert.match(match[0], /rel="noopener noreferrer"/);
   }
 });
+
+function objectControls(overrides = {}) {
+  const makeElement = () => ({
+    value: '', children: [], dataset: {}, addEventListener(name, fn) { this[name] = fn; },
+    append(...nodes) { this.children.push(...nodes); }, replaceChildren(...nodes) { this.children = nodes; },
+    focus() {}, select() {}
+  });
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, makeElement());
+    return elements.get(id);
+  };
+  const document = {
+    getElementById: get, createElement: makeElement, addEventListener() {}, querySelector: get,
+    querySelectorAll: selector => selector === '.sample-button' ? [get('sample')] : []
+  };
+  const GitCore = { ...require('../js/git-core.js'), webCryptoAvailable: () => true, ...overrides };
+  require('node:vm').runInNewContext(fs.readFileSync(path.join(root, 'js/app.js'), 'utf8'), {
+    document, GitCore, TextEncoder, TextDecoder, GIT_STRUCTURE: { name: 'demo' }, SAMPLE_OBJECTS: [],
+    i18n: { t: key => key, onChange() {} }, SCENARIO: { files: {}, objects: {}, answer: {} }
+  });
+  return get;
+}
+
+test('changing a sample, hash or exercise answer clears its previous feedback', async () => {
+  const get = objectControls();
+  for (const edit of [() => get('sample').click(), () => get('object-hash').input()]) {
+    await get('recover-object').click();
+    assert.ok(get('object-output').children.length);
+    edit();
+    assert.equal(get('object-output').children.length, 0);
+  }
+  get('invest-check').click();
+  assert.ok(get('invest-feedback').children.length);
+  get('invest-answer').input();
+  assert.equal(get('invest-feedback').children.length, 0);
+});
+
+test('editing while a hash is pending leaves only the independent decode result', async () => {
+  let finish;
+  const get = objectControls({ hashObject: () => new Promise(resolve => { finish = resolve; }) });
+  get('calc-expected').value = 'invalid';
+  for (const field of ['calc-text', 'calc-newline']) {
+    await get('calc-read').click();
+    const started = get('calc-create').click();
+    assert.ok(get('calc-create').disabled);
+    get(field).input();
+    assert.equal(get('calc-create').disabled, false);
+    finish('0'.repeat(40));
+    await started;
+    assert.equal(get('calc-created').children.length, 0);
+    assert.ok(get('calc-decoded').children.length);
+    get(field === 'calc-text' ? 'calc-input-hex' : 'calc-expected').input();
+    assert.equal(get('calc-decoded').children.length, 0);
+  }
+});
